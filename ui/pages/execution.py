@@ -12,6 +12,7 @@ import customtkinter as ctk
 
 from core import theme as T
 from core.store import STORE
+from core.universe import TRADABLE
 from ui.widgets import Card, heading
 
 MONEYNESS = ["All", "ITM", "OTM"]
@@ -85,7 +86,7 @@ class ExecutionPage(ctk.CTkFrame):
         instrument.pack(fill="x", pady=(2, 10))
         self._title(instrument, "INSTRUMENT AND SIZE")
         self._row(instrument, "instrument", "Instrument", "menu",
-                  ["NIFTY", "BANKNIFTY", "SENSEX", "FINNIFTY"])
+                  list(TRADABLE))
         self._row(instrument, "lots", "Entry size (lots)",
                   hint="Multiplied by the contract lot size from the broker.")
         self._row(instrument, "style", "Trade style", "menu",

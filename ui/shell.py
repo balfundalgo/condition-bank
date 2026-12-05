@@ -61,8 +61,11 @@ class Shell(ctk.CTk):
         self.area = ctk.CTkFrame(self, fg_color="transparent")
         self.area.grid(row=0, column=1, sticky="nsew")
 
-        # One engine, shared by the Engine page and the Dashboard.
+        # One engine and one run selection, shared by the Engine page and
+        # the Dashboard, so both always agree on what is being run.
         self.engine = Engine(dhan.CLIENT)
+        self.run_selection = set()
+        self.run_known = set()      # numbers already offered to the user
 
         self.pages = {}
         self.current = None

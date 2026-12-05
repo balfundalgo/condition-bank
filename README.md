@@ -16,7 +16,9 @@ Built from the specification **The Condition Bank v1.0**.
 | Condition Bank browser (C0–C16, X0–X2, L0–L2) | Working |
 | Strategy Builder — visual expression builder, live validation, plain English preview | Working |
 | Per-condition, per-strategy settings | Working |
-| Dashboard layout, day limits, profit locking, quick exits | Layout live, figures in Phase 4 |
+| Dashboard — live figures, per-strategy run selection, Start / Stop | Working |
+| Strategy Builder — read-only by default, Edit then Save | Working |
+| NIFTY, BANKNIFTY and SENSEX | Working |
 | Dhan connection — TOTP token flow, funds, scrip master | Working |
 | Indicator engine — BB on lows, RSI, ATR, ADX/DI, Supertrend, EMA | Working, verified against reference |
 | Candle engine — multi-timeframe, per strike | Working |

@@ -10,6 +10,7 @@ import copy
 import customtkinter as ctk
 from core import theme as T, conditions as C, expression as E
 from core.store import STORE, Strategy
+from core.universe import TRADABLE
 from ui.widgets import Card, heading, FlowFrame
 
 OPS = [("AND", T.ACCENT), ("OR", T.CYAN), ("(", T.TEXT_MUTED),
@@ -158,20 +159,25 @@ class ExpressionBox(ctk.CTkFrame):
 
         ops = ctk.CTkFrame(self, fg_color="transparent")
         ops.pack(fill="x", padx=16, pady=(9, 0))
+        self.buttons = []
         for text, colour in OPS:
-            ctk.CTkButton(ops, text=text, width=54, height=28,
-                          font=T.fm(12, "bold"), fg_color=T.PANEL_DEEP,
-                          hover_color=T.PANEL_HI, text_color=colour,
-                          command=lambda t=text: self.append(t)
-                          ).pack(side="left", padx=(0, 6))
-        ctk.CTkButton(ops, text="Undo", width=58, height=28, font=T.f(11),
-                      fg_color=T.PANEL_DEEP, hover_color=T.PANEL_HI,
-                      text_color=T.TEXT_MUTED, command=self.undo
-                      ).pack(side="right")
-        ctk.CTkButton(ops, text="Clear", width=58, height=28, font=T.f(11),
-                      fg_color=T.PANEL_DEEP, hover_color=T.PANEL_HI,
-                      text_color=T.RED, command=self.clear
-                      ).pack(side="right", padx=(0, 6))
+            button = ctk.CTkButton(ops, text=text, width=54, height=28,
+                                   font=T.fm(12, "bold"), fg_color=T.PANEL_DEEP,
+                                   hover_color=T.PANEL_HI, text_color=colour,
+                                   command=lambda t=text: self.append(t))
+            button.pack(side="left", padx=(0, 6))
+            self.buttons.append(button)
+        undo = ctk.CTkButton(ops, text="Undo", width=58, height=28,
+                             font=T.f(11), fg_color=T.PANEL_DEEP,
+                             hover_color=T.PANEL_HI,
+                             text_color=T.TEXT_MUTED, command=self.undo)
+        undo.pack(side="right")
+        clear = ctk.CTkButton(ops, text="Clear", width=58, height=28,
+                              font=T.f(11), fg_color=T.PANEL_DEEP,
+                              hover_color=T.PANEL_HI, text_color=T.RED,
+                              command=self.clear)
+        clear.pack(side="right", padx=(0, 6))
+        self.buttons += [undo, clear]
 
         self.expr = ctk.CTkLabel(self, text="", font=T.fm(12, "bold"),
                                  text_color=T.TEXT, anchor="w", justify="left",
@@ -190,25 +196,37 @@ class ExpressionBox(ctk.CTkFrame):
     def tokens(self):
         return getattr(self.page.draft, self.field)
 
+    def set_locked(self, locked):
+        for button in self.buttons:
+            button.configure(state="disabled" if locked else "normal")
+
     def append(self, token):
+        if not self.page.editing:
+            return
         self.page.set_active(self)
         self.tokens.append(token)
         self.page.touch()
         self.render()
 
     def undo(self):
+        if not self.page.editing:
+            return
         if self.tokens:
             self.tokens.pop()
             self.page.touch()
             self.render()
 
     def clear(self):
+        if not self.page.editing:
+            return
         if self.tokens:
             self.tokens.clear()
             self.page.touch()
             self.render()
 
     def remove_at(self, index):
+        if not self.page.editing:
+            return
         if 0 <= index < len(self.tokens):
             self.tokens.pop(index)
             self.page.touch()
@@ -218,9 +236,10 @@ class ExpressionBox(ctk.CTkFrame):
     def render(self):
         self.flow.clear()
         if not self.tokens:
-            self.flow.add(ctk.CTkLabel(
-                self.flow, text="click a condition on the left",
-                font=T.f(11), text_color=T.TEXT_DIM))
+            hint = ("click a condition on the left" if self.page.editing
+                    else "empty — press Edit to change this")
+            self.flow.add(ctk.CTkLabel(self.flow, text=hint, font=T.f(11),
+                                       text_color=T.TEXT_DIM))
         for i, tok in enumerate(self.tokens):
             self.flow.add(self._chip(tok, i))
 
@@ -257,6 +276,8 @@ class ExpressionBox(ctk.CTkFrame):
         return chip
 
     def _edit(self, cid):
+        if not self.page.editing:
+            return
         ParamDialog(self, self.page.draft, cid, self.page.on_params_changed)
 
     def set_active(self, active: bool):
@@ -271,13 +292,14 @@ class StrategyBuilderPage(ctk.CTkFrame):
         self.draft = None        # the copy being edited
         self.origin = None       # the stored strategy, or None if brand new
         self.dirty = False
+        self.editing = False     # locked for reading until Edit is pressed
         self.active = None
 
         head = ctk.CTkFrame(self, fg_color="transparent")
         head.pack(fill="x", padx=26, pady=(22, 0))
         heading(head, "Strategy Builder",
-                "Pick a box, then click conditions on the left to add them. "
-                "Nothing goes live until you press Save."
+                "Strategies open read only. Press Edit to change one, then "
+                "Save — nothing reaches the dashboard until you do."
                 ).pack(anchor="w")
 
         bar = ctk.CTkFrame(self, fg_color="transparent")
@@ -293,6 +315,13 @@ class StrategyBuilderPage(ctk.CTkFrame):
                                  fg_color=T.PANEL, border_color=T.BORDER)
         self.name.pack(side="left", padx=10)
         self.name.bind("<KeyRelease>", self._rename)
+
+        self.instrument = ctk.CTkOptionMenu(
+            bar, values=list(TRADABLE), width=130, height=36, font=T.f(12),
+            fg_color=T.PANEL, button_color=T.PANEL_HI,
+            dropdown_fg_color=T.PANEL, command=self._set_instrument)
+        self.instrument.set(TRADABLE[0])
+        self.instrument.pack(side="left", padx=(0, 10))
 
         self.template = ctk.CTkOptionMenu(
             bar, values=list(E.TEMPLATES.keys()), width=200, height=36,
@@ -321,6 +350,12 @@ class StrategyBuilderPage(ctk.CTkFrame):
                                       hover_color=T.ACCENT_DEEP,
                                       command=self.save)
         self.save_btn.pack(side="right", padx=(6, 14), pady=8)
+        self.edit_btn = ctk.CTkButton(self.savebar, text="Edit", width=110,
+                                      height=34, font=T.f(13, "bold"),
+                                      fg_color=T.ACCENT,
+                                      hover_color=T.ACCENT_DEEP,
+                                      command=self.begin_edit)
+        self.edit_btn.pack(side="right", padx=(6, 14), pady=8)
         self.revert_btn = ctk.CTkButton(self.savebar, text="Discard changes",
                                         width=130, height=34, font=T.f(12),
                                         fg_color=T.PANEL_DEEP,
@@ -399,11 +434,61 @@ class StrategyBuilderPage(ctk.CTkFrame):
         self.touch()
         self.refresh_palette()
 
+    def set_editing(self, editing):
+        """Read-only until Edit is pressed, so nothing changes by accident."""
+        self.editing = bool(editing) and self.draft is not None
+        state = "normal" if self.editing else "disabled"
+        for widget in (self.name, self.instrument, self.late_switch,
+                       self.lx, self.ly):
+            try:
+                widget.configure(state=state)
+            except Exception:
+                pass
+        for box in self.boxes:
+            box.set_locked(not self.editing)
+        if self.editing:
+            self.edit_btn.pack_forget()
+            self.save_btn.pack(side="right", padx=(6, 14), pady=8)
+            self.revert_btn.pack(side="right", pady=8)
+        else:
+            self.save_btn.pack_forget()
+            self.revert_btn.pack_forget()
+            self.edit_btn.pack(side="right", padx=(6, 14), pady=8)
+        self.refresh_palette()
+        self._update_savebar()
+
+    def begin_edit(self):
+        if self.draft is None:
+            self.state.configure(text="Create a strategy first.",
+                                 text_color=T.AMBER)
+            return
+        self.set_editing(True)
+
+    def _set_instrument(self, choice):
+        if self.draft and self.editing:
+            self.draft.instrument = choice
+            self.touch()
+
     def _update_savebar(self):
         if not self.draft:
             self.state.configure(text="No strategy open.", text_color=T.TEXT_DIM)
             self.save_btn.configure(state="disabled")
             self.revert_btn.configure(state="disabled")
+            self.edit_btn.configure(state="disabled")
+            return
+        self.edit_btn.configure(state="normal")
+        if not self.editing:
+            ok_e, _ = E.validate(self.draft.entry, "entry")
+            ok_x, _ = E.validate(self.draft.exit, "exit")
+            if ok_e and ok_x:
+                self.state.configure(
+                    text=f"{self.draft.instrument}  \u00b7  read only. "
+                         f"Press Edit to make changes.",
+                    text_color=T.TEXT_MUTED)
+            else:
+                self.state.configure(
+                    text=f"{self.draft.instrument}  \u00b7  incomplete. "
+                         f"Press Edit to finish it.", text_color=T.AMBER)
             return
         ok_e, msg_e = E.validate(self.draft.entry, "entry")
         ok_x, msg_x = E.validate(self.draft.exit, "exit")
@@ -441,6 +526,7 @@ class StrategyBuilderPage(ctk.CTkFrame):
         STORE.save()
         self.dirty = False
         self.draft = copy.deepcopy(self.origin)
+        self.editing = False
         self.shell.mark_data_changed()
         self.reload(keep=True)
         self.shell.show("Dashboard")
@@ -500,9 +586,9 @@ class StrategyBuilderPage(ctk.CTkFrame):
 
         if not self.draft:
             self.picker.set("-")
+            self.name.configure(state="normal")
             self.name.delete(0, "end")
-            self._update_savebar()
-            self.refresh_palette()
+            self.set_editing(False)
             return
 
         if self.origin is None:
@@ -510,9 +596,21 @@ class StrategyBuilderPage(ctk.CTkFrame):
         else:
             self.picker.set(f"{self.origin.number}. {self.origin.name}")
 
+        # The fields are locked while reading, so unlock them to load the
+        # values and let set_editing() below put the lock back.
+        for widget in (self.name, self.instrument, self.late_switch,
+                       self.lx, self.ly):
+            try:
+                widget.configure(state="normal")
+            except Exception:
+                pass
+
         if self.name.get() != self.draft.name:
             self.name.delete(0, "end")
             self.name.insert(0, self.draft.name)
+        self.instrument.set(self.draft.instrument
+                            if self.draft.instrument in TRADABLE
+                            else TRADABLE[0])
         (self.late_switch.select() if self.draft.late_enabled
          else self.late_switch.deselect())
         for entry, value in ((self.lx, self.draft.late_x),
@@ -523,8 +621,7 @@ class StrategyBuilderPage(ctk.CTkFrame):
         self.set_active(self.active or self.entry_box)
         for b in self.boxes:
             b.render()
-        self.refresh_palette()
-        self._update_savebar()
+        self.set_editing(self.editing)
 
     def _pick(self, label):
         if not self.confirm_leave():
@@ -537,7 +634,9 @@ class StrategyBuilderPage(ctk.CTkFrame):
                 self.origin = s
                 self.draft = copy.deepcopy(s)
                 self.dirty = False
+                self.editing = False
                 break
+        self.name.configure(state="normal")
         self.name.delete(0, "end")
         self.reload(keep=True)
 
@@ -552,6 +651,8 @@ class StrategyBuilderPage(ctk.CTkFrame):
             name=base if base != "Blank" else f"Strategy {STORE.next_number()}",
             entry=list(tpl["entry"]), exit=list(tpl["exit"]))
         self.dirty = True
+        self.editing = True
+        self.name.configure(state="normal")
         self.name.delete(0, "end")
         self.reload(keep=True)
 
@@ -560,21 +661,23 @@ class StrategyBuilderPage(ctk.CTkFrame):
             STORE.delete_strategy(self.origin)
             self.shell.mark_data_changed()
         self.origin, self.draft, self.dirty = None, None, False
+        self.editing = False
+        self.name.configure(state="normal")
         self.name.delete(0, "end")
         self.reload()
 
     def _rename(self, _=None):
-        if self.draft:
+        if self.draft and self.editing:
             self.draft.name = self.name.get() or "Untitled"
             self.touch()
 
     def _toggle_late(self):
-        if self.draft:
+        if self.draft and self.editing:
             self.draft.late_enabled = bool(self.late_switch.get())
             self.touch()
 
     def _window_changed(self, _=None):
-        if not self.draft:
+        if not (self.draft and self.editing):
             return
         for entry, attr in ((self.lx, "late_x"), (self.ly, "late_y")):
             try:
@@ -597,6 +700,12 @@ class StrategyBuilderPage(ctk.CTkFrame):
             ctk.CTkLabel(self.palette,
                          text="Press + New to start a strategy.",
                          font=T.f(12), text_color=T.TEXT_MUTED).pack(pady=20)
+            return
+        if not self.editing:
+            ctk.CTkLabel(self.palette,
+                         text="Read only.\nPress Edit to add conditions.",
+                         font=T.f(12), text_color=T.TEXT_DIM,
+                         justify="left").pack(anchor="w", padx=8, pady=14)
             return
         group = self.active.group if self.active else "entry"
         for cond in C.by_group(group):

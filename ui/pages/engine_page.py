@@ -158,10 +158,13 @@ class EnginePage(ctk.CTkFrame):
                 text="Connect Dhan on the Brokers page first.",
                 text_color=T.AMBER)
             return
-        ready = [s for s in STORE.bank.strategies if s.summary()]
+        picked = self.shell.run_selection
+        ready = [s for s in STORE.bank.strategies
+                 if s.summary() and (not picked or s.number in picked)]
         if not ready:
             self.state.configure(
-                text="No complete strategy to run. Build one and save it.",
+                text="Nothing selected to run. Tick a strategy on the "
+                     "Dashboard, or build and save one.",
                 text_color=T.AMBER)
             return
         live = [s.name for s in ready if s.mode == "Live"]

@@ -19,6 +19,9 @@ from . import dhan
 
 log = logging.getLogger("universe")
 
+# The indices a strategy may be built on.
+TRADABLE = ["NIFTY", "BANKNIFTY", "SENSEX"]
+
 INDEX_SPOT = {
     "NIFTY": {"security_id": "13", "segment": "IDX_I", "fno": "NSE_FNO"},
     "BANKNIFTY": {"security_id": "25", "segment": "IDX_I", "fno": "NSE_FNO"},

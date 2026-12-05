@@ -12,6 +12,7 @@ acting on anything.
 import customtkinter as ctk
 from core import theme as T, expression as E
 from core import charges as CH
+from core import dhan
 from core.positions import BOOK
 from core.store import STORE
 from ui.widgets import Card, heading
@@ -22,9 +23,10 @@ KPI_KEYS = [("capital", "Total capital used"), ("booked", "Booked profit / loss"
             ("traded", "Total traded value"), ("open", "Open positions"),
             ("errors", "Errors")]
 
-COLS = [("#", 34), ("Strategy", 190), ("Booked", 90), ("MTM", 90),
-        ("Total", 90), ("Capital", 95), ("Traded value", 105),
-        ("Open", 55), ("Err", 45), ("Status", 105), ("Mode", 95)]
+RUN_COL = ("Run", 44)
+COLS = [("#", 30), ("Strategy", 175), ("Instrument", 95), ("Booked", 85),
+        ("MTM", 85), ("Total", 85), ("Capital", 90), ("Traded value", 100),
+        ("Open", 50), ("Err", 42), ("Status", 100), ("Mode", 95)]
 
 LOCK_ROWS = [(10000, 5000), (20000, 10000), (30000, 20000), (40000, 30000),
              (50000, 40000), (60000, 50000), (70000, 60000), (80000, 70000),
@@ -45,8 +47,8 @@ class DashboardPage(ctk.CTkFrame):
             w.destroy()
 
         heading(self.scroll, "Dashboard",
-                "Everything running, on one screen. The engine is connected "
-                "in the next build -- the layout and controls are live."
+                "Tick the strategies to run, then press Start. Everything "
+                "live is on this screen."
                 ).pack(anchor="w", padx=6, pady=(4, 14))
 
         # ---- KPI strip
@@ -74,17 +76,29 @@ class DashboardPage(ctk.CTkFrame):
         th.pack(fill="x", padx=14, pady=(13, 4))
         ctk.CTkLabel(th, text="STRATEGY PERFORMANCE", font=T.f(10, "bold"),
                      text_color=T.TEXT_DIM).pack(side="left")
-        ctk.CTkButton(th, text="Deploy all", width=100, height=28,
-                      font=T.f(11, "bold"), fg_color=T.GREEN_DEEP,
-                      hover_color=T.GREEN, command=self._deploy_all
-                      ).pack(side="right")
-        ctk.CTkButton(th, text="Manual exit and stop", width=160, height=28,
-                      font=T.f(11, "bold"), fg_color=T.PANEL_DEEP,
+        self.start_btn = ctk.CTkButton(
+            th, text="Start selected", width=130, height=28,
+            font=T.f(11, "bold"), fg_color=T.GREEN_DEEP,
+            hover_color=T.GREEN, command=self._start_selected)
+        self.start_btn.pack(side="right")
+        self.stop_btn = ctk.CTkButton(
+            th, text="Stop engine", width=110, height=28, font=T.f(11, "bold"),
+            fg_color=T.PANEL_DEEP, hover_color=T.RED_DEEP, text_color=T.RED,
+            command=self._stop_engine, state="disabled")
+        self.stop_btn.pack(side="right", padx=8)
+        ctk.CTkButton(th, text="Exit all and stop", width=140, height=28,
+                      font=T.f(11), fg_color=T.PANEL_DEEP,
                       hover_color=T.RED_DEEP, text_color=T.RED,
-                      command=self._stop_all).pack(side="right", padx=8)
+                      command=self._stop_all).pack(side="right", padx=(0, 8))
+        self.engine_state = ctk.CTkLabel(th, text="", font=T.f(11),
+                                         text_color=T.TEXT_MUTED, anchor="w")
+        self.engine_state.pack(side="left", padx=14)
 
         header = ctk.CTkFrame(table, fg_color=T.PANEL_DEEP, corner_radius=6)
         header.pack(fill="x", padx=14, pady=(4, 2))
+        ctk.CTkLabel(header, text=RUN_COL[0], font=T.f(10, "bold"),
+                     width=RUN_COL[1], anchor="w", text_color=T.TEXT_DIM
+                     ).pack(side="left", padx=4, pady=6)
         for name, width in COLS:
             ctk.CTkLabel(header, text=name, font=T.f(10, "bold"), width=width,
                          anchor="w", text_color=T.TEXT_DIM
@@ -277,20 +291,46 @@ class DashboardPage(ctk.CTkFrame):
         engine = self._live()
         live_rows = {r["number"]: r for r in engine.strategy_rows()} \
             if engine else {}
+        running = engine is not None
+
+        # A strategy is ticked the first time it appears, so a newly saved
+        # one is ready to run without hunting for its checkbox. After that
+        # the user's own ticking is left alone.
+        for x in strategies:
+            if x.number not in self.shell.run_known:
+                self.shell.run_known.add(x.number)
+                if x.summary():
+                    self.shell.run_selection.add(x.number)
+        gone = self.shell.run_known - {x.number for x in strategies}
+        self.shell.run_known -= gone
+        self.shell.run_selection -= gone
+
         for s in strategies:
             row = ctk.CTkFrame(self.rows, fg_color=T.PANEL_DEEP,
                                corner_radius=6)
             row.pack(fill="x", pady=2)
             ready = s.summary()
             d = live_rows.get(s.number)
+
+            tick = ctk.CTkCheckBox(
+                row, text="", width=RUN_COL[1], checkbox_width=17,
+                checkbox_height=17, fg_color=T.GREEN_DEEP,
+                hover_color=T.GREEN,
+                command=lambda st=s: self._toggle_run(st))
+            if s.number in self.shell.run_selection:
+                tick.select()
+            if not ready or running:
+                tick.configure(state="disabled")
+            tick.pack(side="left", padx=4, pady=7)
+
             if d:
-                cells = [str(s.number), s.name,
+                cells = [str(s.number), s.name, s.instrument,
                          f"{d['booked']:,.0f}", f"{d['mtm']:,.0f}",
                          f"{d['total']:,.0f}", f"{d['capital']:,.0f}",
                          f"{d['traded']:,.0f}", str(d["open"]), "0"]
             else:
-                cells = [str(s.number), s.name, "0", "0", "0", "0", "0",
-                         "0", "0"]
+                cells = [str(s.number), s.name, s.instrument,
+                         "0", "0", "0", "0", "0", "0", "0"]
             for (name, width), value in zip(COLS, cells):
                 ctk.CTkLabel(row, text=value, font=T.f(11), width=width,
                              anchor="w", text_color=T.TEXT
@@ -312,8 +352,12 @@ class DashboardPage(ctk.CTkFrame):
                 dropdown_fg_color=T.PANEL,
                 text_color=T.TEXT if s.mode == "Live" else T.TEXT_MUTED,
                 command=lambda choice, st=s: self._set_mode(st, choice))
+            if running:
+                mode.configure(state="disabled")
             mode.set(s.mode)
             mode.pack(side="left", padx=4)
+
+        self._paint_engine_state()
 
     def _limit_panel(self, master, title, default, colour):
         card = Card(master)
@@ -414,8 +458,93 @@ class DashboardPage(ctk.CTkFrame):
         self._draw_rows()
         self.shell.refresh_all()
 
-    def _deploy_all(self):
-        self.shell.show("Engine")
+    # ───────────────────────────────────────────────── engine controls
+    def _toggle_run(self, strategy):
+        picked = self.shell.run_selection
+        if strategy.number in picked:
+            picked.discard(strategy.number)
+        else:
+            picked.add(strategy.number)
+        self._paint_engine_state()
+
+    def _paint_engine_state(self):
+        engine = getattr(self.shell, "engine", None)
+        if engine is None:
+            return
+        status = engine.status
+        if status == "stopped":
+            picked = len(self.shell.run_selection)
+            self.engine_state.configure(
+                text=(f"{picked} strateg{'y' if picked == 1 else 'ies'} "
+                      f"selected" if picked else
+                      "Tick a strategy to run, then press Start"),
+                text_color=T.TEXT_MUTED)
+            self.start_btn.configure(state="normal")
+            self.stop_btn.configure(state="disabled")
+            return
+        colour = {"running": T.GREEN, "failed": T.RED}.get(status, T.AMBER)
+        text = status.capitalize()
+        if engine.last_error:
+            text += f"  \u00b7  {engine.last_error}"
+        self.engine_state.configure(text=text, text_color=colour)
+        self.start_btn.configure(state="disabled")
+        self.stop_btn.configure(state="normal")
+
+    def _start_selected(self):
+        engine = getattr(self.shell, "engine", None)
+        if engine is None:
+            return
+        if engine.status != "stopped":
+            self.shell.toast("The engine is already running.")
+            return
+
+        chosen = [s for s in STORE.bank.strategies
+                  if s.number in self.shell.run_selection and s.summary()]
+        if not chosen:
+            self.shell.toast("Tick at least one complete strategy first.")
+            return
+        if not dhan.CLIENT.connected:
+            self.shell.toast("Connect Dhan on the Brokers page first.")
+            return
+
+        live = [s.name for s in chosen if s.mode == "Live"]
+        if live:
+            dialog = ctk.CTkInputDialog(
+                title="Live strategies",
+                text=("These will place REAL orders:\n\n  "
+                      + "\n  ".join(live) + "\n\nType  GO  to start."))
+            if (dialog.get_input() or "").strip().upper() != "GO":
+                self.shell.toast("Not started.")
+                return
+
+        if engine.start(chosen):
+            names = ", ".join(s.name for s in chosen)
+            self.shell.toast(f"Started: {names}")
+            self._tick()
+        else:
+            self.shell.toast(engine.last_error or "Could not start.")
+
+    def _stop_engine(self):
+        engine = self._live()
+        if engine is None:
+            self.shell.toast("Nothing is running.")
+            return
+        engine.stop()
+        self.mark_dirty()
+        self.build()
+        self.shell.toast("Engine stopped. Open positions were left alone.")
+
+    def _tick(self):
+        """Keep the figures moving while the engine runs."""
+        if not self.winfo_exists():
+            return
+        engine = getattr(self.shell, "engine", None)
+        if engine is None or engine.status == "stopped":
+            self._paint_engine_state()
+            return
+        self._paint_kpis()
+        self._draw_rows()
+        self.after(1500, self._tick)
 
     def _stop_all(self):
         engine = self._live()
@@ -424,6 +553,8 @@ class DashboardPage(ctk.CTkFrame):
             return
         count = engine.exit_all()
         engine.stop()
+        self.mark_dirty()
+        self.build()
         self.shell.toast(f"Exit sent for {count} position"
                          f"{'s' if count != 1 else ''}, engine stopped.")
 
